@@ -1,2 +1,13 @@
 /Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/AiUiStudioBackendApplication.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/config/WebConfig.java
 /Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/controller/HealthController.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/controller/ProjectController.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/dto/ApiResponse.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/dto/CreateProjectRequest.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/dto/CreateVersionRequest.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/dto/UpdateProjectRequest.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/exception/GlobalExceptionHandler.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/model/Project.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/model/ProjectVersion.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/repository/ProjectRepository.java
+/Users/liaoxiaoqing/ai-ui-studio/backend/src/main/java/com/aiuistudio/backend/service/ProjectService.java
