@@ -13,10 +13,19 @@ import {
     addProjectVersion,
     createProject,
     updateProject,
+    // 🆕 Day7：项目/版本列表、回滚、删除
+    listProjects,
+    getProject,
+    listProjectVersions,
+    rollbackProjectVersion,
+    deleteProject,
+    type Project,
+    type ProjectVersion,
 } from '@/lib/javaApi';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
-type RightTab = 'preview' | 'code' | 'raw';
+// 🆕 Day7：增加 versions Tab
+type RightTab = 'preview' | 'code' | 'raw' | 'versions';
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const DEVICE_PRESETS: Record<
@@ -37,6 +46,10 @@ const DEVICE_PRESETS: Record<
     },
 };
 
+// 🆕 Day7：把已有 HTML 包装成 ```html 输出，保证 extractHtmlBlock / 预览 / 代码 Tab 一致
+const wrapHtmlOutput = (html: string) =>
+    html ? ['```html', html, '```'].join('\n') : '';
+
 export default function Home() {
     const [prompt, setPrompt] = useState('');
     const [output, setOutput] = useState('');
@@ -48,12 +61,16 @@ export default function Home() {
     const [device, setDevice] = useState<DeviceMode>('desktop');
     const [iframeKey, setIframeKey] = useState(0);
 
-    // 当前已保存/已生成的完整 HTML，用于多轮修改
     const [currentHtml, setCurrentHtml] = useState('');
     const [projectId, setProjectId] = useState('');
     const [projectName, setProjectName] = useState('');
     const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
     const [saveMessage, setSaveMessage] = useState('');
+
+    // 🆕 Day7：项目列表与版本列表
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [versions, setVersions] = useState<ProjectVersion[]>([]);
+    const [isLoadingVersions, setIsLoadingVersions] = useState(false);
 
     const abortRef = useRef<AbortController | null>(null);
 
@@ -63,6 +80,34 @@ export default function Home() {
         [deferredOutput]
     );
 
+    // 🆕 Day7：加载项目列表
+    const loadProjects = async () => {
+        try {
+            const list = await listProjects();
+            setProjects(list || []);
+        } catch (e) {
+            console.error('加载项目列表失败', e);
+        }
+    };
+
+    // 🆕 Day7：加载指定项目的版本列表
+    const loadVersions = async (id: string) => {
+        if (!id) {
+            setVersions([]);
+            return;
+        }
+        setIsLoadingVersions(true);
+        try {
+            const list = await listProjectVersions(id);
+            setVersions(list || []);
+        } catch (e) {
+            console.error('加载版本列表失败', e);
+            setVersions([]);
+        } finally {
+            setIsLoadingVersions(false);
+        }
+    };
+
     useEffect(() => {
         const base =
             process.env.NEXT_PUBLIC_JAVA_API_BASE || 'http://localhost:8082';
@@ -71,6 +116,12 @@ export default function Home() {
             .then(res => res.json())
             .then(data => setBackendStatus(data?.ok ? 'connected' : 'error'))
             .catch(() => setBackendStatus('offline'));
+    }, []);
+
+    useEffect(() => {
+        // 🆕 Day7：首次加载项目下拉
+        loadProjects();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleSaveToBackend = async (html: string, promptText: string) => {
@@ -97,6 +148,10 @@ export default function Home() {
 
                 setSaveStatus('saved');
                 setSaveMessage('已创建项目并保存初始版本');
+
+                // ✏️ Day7：保存后刷新项目列表和版本历史
+                await loadProjects();
+                await loadVersions(project.id);
             } else {
                 await updateProject(projectId, { html });
                 await addProjectVersion(projectId, {
@@ -107,6 +162,10 @@ export default function Home() {
 
                 setSaveStatus('saved');
                 setSaveMessage('已更新项目并保存版本');
+
+                // ✏️ Day7：保存后刷新项目列表和版本历史
+                await loadProjects();
+                await loadVersions(projectId);
             }
         } catch (e: any) {
             setSaveStatus('error');
@@ -205,6 +264,94 @@ export default function Home() {
         setErrorMsg('');
         setActiveTab('preview');
         setIframeKey(k => k + 1);
+        // ✏️ Day7：清空版本历史
+        setVersions([]);
+    };
+
+    // 🆕 Day7：切换/加载已有项目
+    const handleSelectProject = async (id: string) => {
+        if (isGenerating) return;
+
+        if (!id) {
+            handleNewProject();
+            return;
+        }
+
+        try {
+            const p = await getProject(id);
+            setProjectId(p.id);
+            setProjectName(p.name);
+            setCurrentHtml(p.html || '');
+            // ✏️ Day7：把已保存 HTML 包装成输出，恢复预览/代码 Tab
+            setOutput(wrapHtmlOutput(p.html || ''));
+            setPrompt('');
+            setErrorMsg('');
+            setSaveStatus('idle');
+            setSaveMessage('已加载项目');
+            setActiveTab('preview');
+            setIframeKey(k => k + 1);
+            await loadVersions(p.id);
+        } catch (e: any) {
+            setErrorMsg('加载项目失败：' + (e?.message || '未知错误'));
+        }
+    };
+
+    // 🆕 Day7：回滚到指定版本
+    const handleRollback = async (versionId: string) => {
+        if (!projectId || isGenerating) return;
+        if (!confirm('确认回滚到该版本？当前未保存的修改会丢失。')) return;
+
+        try {
+            const p = await rollbackProjectVersion(projectId, versionId);
+            setCurrentHtml(p.html || '');
+            setOutput(wrapHtmlOutput(p.html || ''));
+            setErrorMsg('');
+            setSaveStatus('saved');
+            setSaveMessage('已回滚到所选版本');
+            setActiveTab('preview');
+            setIframeKey(k => k + 1);
+            await loadVersions(projectId);
+            await loadProjects();
+        } catch (e: any) {
+            setErrorMsg('回滚失败：' + (e?.message || '未知错误'));
+        }
+    };
+
+    // 🆕 Day7：导出当前 HTML
+    const handleExportHtml = () => {
+        const html = extracted.html || currentHtml;
+        if (!html) {
+            setErrorMsg('当前没有可导出的 HTML');
+            return;
+        }
+
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(projectName || 'ai-ui-page').replace(/[\\/:*?"<>|]/g, '_')}.html`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
+    // 🆕 Day7：删除当前项目
+    const handleDeleteProject = async () => {
+        if (isGenerating) return;
+        if (!projectId) {
+            setErrorMsg('当前没有已保存的项目');
+            return;
+        }
+        if (!confirm('确认删除当前项目？此操作不可恢复。')) return;
+
+        try {
+            await deleteProject(projectId);
+            await loadProjects();
+            handleNewProject();
+            setSaveStatus('saved');
+            setSaveMessage('项目已删除');
+        } catch (e: any) {
+            setErrorMsg('删除失败：' + (e?.message || '未知错误'));
+        }
     };
 
     const previewStatus = (() => {
@@ -222,11 +369,24 @@ export default function Home() {
     return (
         <div className="h-[100dvh] flex flex-col bg-gray-50">
             <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
                     <div className="font-bold text-sm shrink-0">AI UI Studio</div>
-                    <div className="text-xs text-gray-500 truncate">
-                        项目：{projectName || '未保存项目'}
-                    </div>
+
+                    {/* 🆕 Day7：项目下拉，选择已有项目恢复，或“未保存项目/新建” */}
+                    <select
+                        value={projectId}
+                        onChange={e => handleSelectProject(e.target.value)}
+                        disabled={isGenerating}
+                        className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white max-w-[200px] truncate"
+                        title="切换项目"
+                    >
+                        <option value="">未保存项目 / 新建</option>
+                        {projects.map(p => (
+                            <option key={p.id} value={p.id}>
+                                {p.name}
+                            </option>
+                        ))}
+                    </select>
                 </div>
 
                 <div className="flex items-center gap-3 text-xs truncate">
@@ -265,7 +425,6 @@ export default function Home() {
             )}
 
             <main className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-                {/* 左侧：需求 / 修改指令 */}
                 <section className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-gray-200 bg-white p-4 flex flex-col gap-3 overflow-y-auto">
                     <div className="flex items-center justify-between">
                         <div className="text-sm font-medium">
@@ -318,6 +477,23 @@ export default function Home() {
                         >
                             新建项目
                         </button>
+
+                        {/* 🆕 Day7：导出 / 删除 */}
+                        <button
+                            onClick={handleExportHtml}
+                            disabled={!extracted.html && !currentHtml}
+                            className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                        >
+                            导出 HTML
+                        </button>
+
+                        <button
+                            onClick={handleDeleteProject}
+                            disabled={!projectId || isGenerating}
+                            className="bg-red-50 hover:bg-red-100 text-red-600 px-4 py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
+                        >
+                            删除项目
+                        </button>
                     </div>
 
                     <div className="text-xs text-gray-400 leading-relaxed">
@@ -327,7 +503,6 @@ export default function Home() {
                     </div>
                 </section>
 
-                {/* 右侧：预览 / 代码 / 原始输出 */}
                 <section className="lg:col-span-7 bg-white p-4 flex flex-col overflow-hidden min-h-0">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <div className="flex items-center gap-2">
@@ -336,6 +511,8 @@ export default function Home() {
                                     ['preview', '实时预览'],
                                     ['code', '代码'],
                                     ['raw', '原始输出'],
+                                    // 🆕 Day7：版本历史 Tab
+                                    ['versions', '版本历史'],
                                 ] as [RightTab, string][]
                             ).map(([key, label]) => (
                                 <button
@@ -418,6 +595,49 @@ export default function Home() {
                             <pre className="h-full text-xs bg-slate-950 text-slate-100 p-3 overflow-auto whitespace-pre-wrap break-all">
                 {output || '等待生成…'}
               </pre>
+                        )}
+
+                        {/* 🆕 Day7：版本历史 */}
+                        {activeTab === 'versions' && (
+                            <div className="h-full overflow-auto p-3 space-y-2 bg-slate-50">
+                                {isLoadingVersions ? (
+                                    <div className="text-xs text-gray-400">加载版本中…</div>
+                                ) : !projectId ? (
+                                    <div className="text-xs text-gray-400">
+                                        当前项目尚未保存，生成一次后会出现版本历史
+                                    </div>
+                                ) : versions.length === 0 ? (
+                                    <div className="text-xs text-gray-400">暂无版本记录</div>
+                                ) : (
+                                    versions.map(v => (
+                                        <div
+                                            key={v.id}
+                                            className="text-xs bg-white border border-slate-200 rounded-lg p-2"
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium truncate">
+                          {v.message || '未命名版本'}
+                        </span>
+                                                <span className="text-gray-400 shrink-0">
+                          {new Date(v.createdAt).toLocaleString('zh-CN')}
+                        </span>
+                                            </div>
+                                            <div className="mt-1 text-gray-500 break-all">
+                                                指令：{v.prompt || '-'}
+                                            </div>
+                                            <div className="mt-2 flex justify-end">
+                                                <button
+                                                    onClick={() => handleRollback(v.id)}
+                                                    disabled={isGenerating}
+                                                    className="px-2 py-1 rounded border border-blue-200 text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                                                >
+                                                    回滚到此版本
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
                         )}
                     </div>
                 </section>
