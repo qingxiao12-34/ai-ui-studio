@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import {
+    useDeferredValue,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
+import { extractHtmlBlock } from '@/lib/extractHtml';
 
 export default function Home() {
     const [prompt, setPrompt] = useState('');
@@ -8,8 +15,16 @@ export default function Home() {
     const [isGenerating, setIsGenerating] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
     const [backendStatus, setBackendStatus] = useState('checking...');
+    const [activeTab, setActiveTab] = useState<'preview' | 'raw'>('preview');
+    const [iframeKey, setIframeKey] = useState(0);
 
     const abortRef = useRef<AbortController | null>(null);
+
+    const deferredOutput = useDeferredValue(output);
+    const extracted = useMemo(
+        () => extractHtmlBlock(deferredOutput),
+        [deferredOutput]
+    );
 
     useEffect(() => {
         const base =
@@ -27,6 +42,7 @@ export default function Home() {
 
         setErrorMsg('');
         setOutput('');
+        setActiveTab('preview');
         setIsGenerating(true);
 
         const controller = new AbortController();
@@ -74,11 +90,24 @@ export default function Home() {
         abortRef.current?.abort();
     };
 
+    const previewStatus = (() => {
+        if (isGenerating) {
+            return extracted.html ? '生成中，实时预览…' : '生成中，等待 HTML…';
+        }
+        if (!output) return '尚未生成';
+        if (extracted.html && extracted.isComplete) return '代码完整';
+        if (extracted.html && !extracted.isComplete) return '生成已停止，代码未闭合';
+        return '未检测到 HTML 代码块';
+    })();
+
     return (
         <div className="h-[100dvh] flex flex-col bg-gray-50">
             <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
                 <div className="font-bold text-sm">AI UI Studio</div>
-                <div className="text-xs text-gray-500">后端：{backendStatus}</div>
+                <div className="flex items-center gap-3 text-xs text-gray-500">
+                    <span>后端：{backendStatus}</span>
+                    <span>预览：{previewStatus}</span>
+                </div>
             </header>
 
             {errorMsg && (
@@ -124,15 +153,69 @@ export default function Home() {
                             </button>
                         )}
                     </div>
+
+                    <div className="text-xs text-gray-400 leading-relaxed">
+                        模型会输出单文件 HTML，右侧通过 iframe sandbox 实时预览。
+                    </div>
                 </section>
 
-                {/* 右侧：原始输出（Day 4 替换为预览/代码） */}
-                <section className="bg-white p-4 overflow-y-auto flex flex-col">
-                    <div className="text-sm font-medium mb-2">模型原始输出</div>
+                {/* 右侧：预览 / 原始输出 */}
+                <section className="bg-white p-4 flex flex-col overflow-hidden">
+                    <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setActiveTab('preview')}
+                                className={`text-xs px-3 py-1.5 rounded-lg border ${
+                                    activeTab === 'preview'
+                                        ? 'bg-blue-600 text-white border-blue-600'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                }`}
+                            >
+                                实时预览
+                            </button>
+                            <button
+                                onClick={() => setActiveTab('raw')}
+                                className={`text-xs px-3 py-1.5 rounded-lg border ${
+                                    activeTab === 'raw'
+                                        ? 'bg-blue-600 text-white border-blue-600'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                }`}
+                            >
+                                原始输出
+                            </button>
+                        </div>
 
-                    <pre className="flex-1 text-xs bg-slate-950 text-slate-100 rounded-lg p-3 overflow-auto whitespace-pre-wrap break-all">
-            {output || '等待生成…'}
-          </pre>
+                        <button
+                            onClick={() => setIframeKey(k => k + 1)}
+                            className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        >
+                            刷新预览
+                        </button>
+                    </div>
+
+                    {activeTab === 'preview' ? (
+                        <div className="flex-1 min-h-[300px] border border-gray-200 rounded-lg overflow-hidden bg-white">
+                            {extracted.html ? (
+                                <iframe
+                                    key={iframeKey}
+                                    title="preview"
+                                    srcDoc={extracted.html}
+                                    sandbox="allow-scripts"
+                                    className="w-full h-full border-0 bg-white"
+                                />
+                            ) : (
+                                <div className="h-full flex items-center justify-center text-xs text-gray-400 px-4 text-center">
+                                    {output
+                                        ? '未检测到 HTML 代码块，请切换到“原始输出”查看模型返回内容'
+                                        : '输入需求并点击“生成页面”后，这里会显示实时预览'}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <pre className="flex-1 min-h-[300px] text-xs bg-slate-950 text-slate-100 rounded-lg p-3 overflow-auto whitespace-pre-wrap break-all">
+              {output || '等待生成…'}
+            </pre>
+                    )}
                 </section>
             </main>
         </div>
