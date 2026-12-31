@@ -44,3 +44,7 @@ next-env.d.ts
 backend/target/
 .idea/
 *.iml
+
+backend/target/
+.idea/
+*.iml

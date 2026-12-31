@@ -67,3 +67,8 @@ export function extractHtmlBlock(raw: string): ExtractHtmlResult {
 
     return { html: '', isComplete: false, source: 'none' };
 }
+
+// 🆕 Day8：从 page.tsx 抽到纯函数模块，便于单测
+export function wrapHtmlOutput(html: string): string {
+    return html ? ['```html', html, '```'].join('\n') : '';
+}

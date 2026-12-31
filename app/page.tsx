@@ -22,6 +22,7 @@ import {
     type Project,
     type ProjectVersion,
 } from '@/lib/javaApi';
+import {ExtractHtmlResult, wrapHtmlOutput} from "@/lib/extractHtml";
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 // 🆕 Day7：增加 versions Tab
@@ -47,8 +48,8 @@ const DEVICE_PRESETS: Record<
 };
 
 // 🆕 Day7：把已有 HTML 包装成 ```html 输出，保证 extractHtmlBlock / 预览 / 代码 Tab 一致
-const wrapHtmlOutput = (html: string) =>
-    html ? ['```html', html, '```'].join('\n') : '';
+// const wrapHtmlOutput = (html: string) =>
+//     html ? ['```html', html, '```'].join('\n') : '';
 
 export default function Home() {
     const [prompt, setPrompt] = useState('');
